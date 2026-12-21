@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>関東アニメ聖地マップ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15141a);--ink:light-dark(#1d1b24,#ecebf0);--sub:light-dark(#655f70,#a29cad);--line:light-dark(#e6e3ea,#2c2934);--card:light-dark(#f5f3f8,#1e1c25);--accent:#d6336c;--accent2:light-dark(#fdeef3,#3a1d29)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Zen Kaku Gothic New",system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 380px;overflow:hidden}
+#map{height:100vh;background:#e6e6e2}
+aside{height:100vh;display:flex;flex-direction:column;border-left:1px solid var(--line)}
+header{padding:16px 18px 12px;background:#2a1838;color:#f7f2fa}
+h1{margin:0;font-size:20px;font-weight:900;letter-spacing:.02em}
+header p{margin:2px 0 0;font-size:12.5px;opacity:.75}
+.controls{padding:12px 18px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.controls input{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+.controls input:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--sub)}
+.row select{font:inherit;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);max-width:100%}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font:inherit;font-size:12.5px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;display:flex;align-items:center;gap:5px}
+.chip i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.chip.off{opacity:.4}
+.count{margin-left:auto;font-variant-numeric:tabular-nums}
+#list{flex:1;overflow-y:auto;margin:0;padding:4px 0;list-style:none}
+#list li{padding:9px 18px;cursor:pointer;border-left:4px solid transparent}
+#list li:hover,#list li.on{background:var(--accent2)}
+.ti{font-size:12px;color:var(--accent);font-weight:700}
+.nm{font-weight:700;line-height:1.35}
+.meta{font-size:12.5px;color:var(--sub)}
+.note{padding:8px 18px 12px;font-size:11.5px;color:var(--sub);border-top:1px solid var(--line)}
+.leaflet-popup-content{font:14px/1.55 "Zen Kaku Gothic New",system-ui,sans-serif;margin:12px 14px}
+.pop .ti{font-size:12.5px}
+.pop .nm{font-size:16px}
+.pop p{margin:6px 0}
+.pop a{color:var(--accent);font-weight:700}
+.pin{border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px #0006}
+.pin.on{outline:3px solid var(--accent)}
+@media (max-width:760px){
+ body{grid-template-columns:1fr;grid-template-rows:48vh 52vh}
+ #map,aside{height:auto}
+ aside{border-left:0;border-top:1px solid var(--line);overflow:hidden}
+ header{padding:10px 14px 8px}h1{font-size:17px}
+ .controls{padding:10px 14px}
+ #list li{padding:8px 14px}
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<aside>
+ <header><h1>関東アニメ聖地マップ</h1><p>作品の舞台・モデルとして知られる場所</p></header>
+ <div class="controls">
+  <input id="q" type="search" placeholder="作品名・場所で探す（例：秩父、ぼっち）" autocomplete="off">
+  <div class="chips" id="prefs"></div>
+  <div class="row"><select id="work"><option value="">すべての作品</option></select><span class="count" id="count"></span></div>
+ </div>
+ <ul id="list"></ul>
+ <div class="note">位置はおおよそです。神社・お寺・住宅街では地元の方の迷惑にならないよう静かに見て回りましょう。地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a></div>
+</aside>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="data.js"></script>
+<script>
+const COLORS={"東京都":"#d6336c","神奈川県":"#1c7ed6","埼玉県":"#e8590c","千葉県":"#2b8a3e","茨城県":"#7048e8","栃木県":"#b08900","群馬県":"#0c8599"};
+const map=L.map('map',{zoomControl:true}).setView([35.75,139.6],9);
+L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',{maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>'}).addTo(map);
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const prefOn=new Set(Object.keys(COLORS));
+let current=null;
+
+// 都県チップ
+for(const p of Object.keys(COLORS)){
+ const n=SPOTS.filter(s=>s.pref===p).length;if(!n)continue;
+ const b=document.createElement('button');b.className='chip';b.innerHTML=`<i style="background:${COLORS[p]}"></i>${p.replace(/[都県]$/,'')} ${n}`;
+ b.onclick=()=>{prefOn.has(p)?prefOn.delete(p):prefOn.add(p);b.classList.toggle('off',!prefOn.has(p));render()};
+ $('prefs').append(b);
+}
+// 作品の選択肢
+[...new Set(SPOTS.map(s=>s.t))].sort((a,b)=>a.localeCompare(b,'ja')).forEach(t=>{
+ const o=document.createElement('option');o.value=o.textContent=t;$('work').append(o)});
+
+SPOTS.forEach((s,i)=>{
+ s.i=i;
+ s.m=L.marker([s.lat,s.lng],{icon:L.divIcon({className:'',html:`<div class="pin" style="width:16px;height:16px;background:${COLORS[s.pref]}"></div>`,iconSize:[16,16],iconAnchor:[8,8]}),title:s.t+' / '+s.p});
+ const gm=`https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}`;
+ s.m.bindPopup(`<div class="pop"><div class="ti">${esc(s.t)}（${s.y}）</div><div class="nm">${esc(s.p)}</div><p>${esc(s.d)}</p><div class="meta">${esc(s.a)}</div><p><a href="${gm}" target="_blank" rel="noopener">Google マップで開く ↗</a></p></div>`);
+ s.m.on('click',()=>select(s,false));
+});
+
+function visible(){
+ const q=$('q').value.trim().toLowerCase(),w=$('work').value;
+ return SPOTS.filter(s=>prefOn.has(s.pref)&&(!w||s.t===w)&&(!q||(s.t+s.p+s.a+s.d).toLowerCase().includes(q)));
+}
+function render(fit){
+ const v=visible(),set=new Set(v);
+ SPOTS.forEach(s=>set.has(s)?s.m.addTo(map):s.m.remove());
+ $('count').textContent=v.length+'か所';
+ $('list').innerHTML='';
+ for(const s of v){
+  const li=document.createElement('li');li.style.borderLeftColor=COLORS[s.pref];
+  li.innerHTML=`<div class="ti">${esc(s.t)}</div><div class="nm">${esc(s.p)}</div><div class="meta">${esc(s.pref)}・${esc(s.d)}</div>`;
+  li.onclick=()=>select(s,true);s.li=li;if(s===current)li.classList.add('on');
+  $('list').append(li);
+ }
+ if(fit&&v.length)map.fitBounds(L.latLngBounds(v.map(s=>[s.lat,s.lng])).pad(.2),{maxZoom:15});
+}
+function select(s,fly){
+ if(current){current.li?.classList.remove('on');current.m.getElement()?.firstChild.classList.remove('on')}
+ current=s;s.li?.classList.add('on');s.m.getElement()?.firstChild.classList.add('on');
+ s.li?.scrollIntoView({block:'nearest'});
+ if(fly){map.flyTo([s.lat,s.lng],Math.max(map.getZoom(),15),{duration:.6});s.m.openPopup()}
+}
+$('q').oninput=()=>render(true);
+$('work').onchange=()=>render(true);
+render();
+</script>
+</body>
+</html>
