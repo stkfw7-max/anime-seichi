@@ -47,6 +47,11 @@ header p{margin:2px 0 0;font-size:12.5px;opacity:.75}
 .pop a{color:var(--accent);font-weight:700}
 .pin{border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px #0006}
 .pin.on{outline:3px solid var(--accent)}
+.railbox{background:var(--bg);color:var(--ink);padding:4px 10px;border-radius:8px;box-shadow:0 1px 5px #0005;font:13px/1.4 "Zen Kaku Gothic New",system-ui,sans-serif}
+.railbox label{display:flex;gap:6px;align-items:center;min-height:28px;cursor:pointer}
+.railbox input{accent-color:var(--accent);width:16px;height:16px;margin:0}
+.stn{position:absolute;white-space:nowrap;transform:translate(7px,-50%);font:700 11.5px/1.2 "Zen Kaku Gothic New",system-ui,sans-serif;color:#1d2a3a;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 3px #fff,0 0 4px #fff;pointer-events:none}
+.ln{display:flex;gap:6px;align-items:center;font-size:13px}.ln i{width:16px;height:5px;border-radius:3px;flex:none}
 .fsbtn{width:34px;height:34px;display:grid;place-items:center;background:#fff;color:#333;border:0;cursor:pointer;font-size:18px;line-height:1}
 .fsbtn:hover{background:#f4f4f4}
 body.fs{grid-template-columns:1fr;grid-template-rows:1fr}
@@ -81,6 +86,7 @@ body.fs #map{height:100vh;height:100dvh}
 </aside>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="data.js"></script>
+<script src="rail.js"></script>
 <script>
 const COLORS={"東京都":"#d6336c","神奈川県":"#1c7ed6","埼玉県":"#e8590c","千葉県":"#2b8a3e","茨城県":"#7048e8","栃木県":"#b08900","群馬県":"#0c8599"};
 const map=L.map('map',{zoomControl:true}).setView([35.75,139.6],9);
@@ -149,6 +155,47 @@ const FS=L.Control.extend({options:{position:'topleft'},onAdd(){
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('fs')&&!document.fullscreenElement)set(false)});
  sync();return d}});
 map.addControl(new FS());
+
+// 鉄道の路線図と駅名（rail.js）
+map.attributionControl.addAttribution('<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2024.html">国土数値情報（鉄道）</a>を加工');
+map.createPane('rail').style.zIndex=350;
+map.createPane('stn').style.zIndex=360;map.getPane('stn').style.pointerEvents='none';
+const railCv=L.canvas({pane:'rail',tolerance:5});
+const lineName=r=>r.o.replace('東日本旅客鉄道','JR東日本').replace('東海旅客鉄道','JR東海').replace('東京地下鉄','東京メトロ').replace(/^東京都$/,'都営')+' '+r.n.replace(/^\d+号線(?=.)/,'');
+const railLines=L.layerGroup(RAIL.flatMap(r=>[
+ L.polyline(r.g,{renderer:railCv,color:'#fff',weight:5,opacity:.7,interactive:false}),
+ L.polyline(r.g,{renderer:railCv,color:r.c,weight:3,opacity:.9,dashArray:r.x?'8 5':null}).bindTooltip(esc(lineName(r)),{sticky:true})]));
+const stnDots=L.layerGroup(),stnNames=L.layerGroup();
+let lineOn=true,nameOn=true;
+function drawStations(){
+ stnDots.clearLayers();stnNames.clearLayers();
+ const z=map.getZoom(),b=map.getBounds().pad(.05);
+ // 広い範囲では乗り換えの多い駅だけ、近づくと全部の駅を出す
+ const min=z>=13?1:z>=12?2:z>=11?3:z>=10?4:99;
+ if(min>90||!(lineOn||nameOn))return;
+ const used=[];
+ for(const [n,la,ln,ls] of STATIONS){
+  if(ls.length<min||!b.contains([la,ln]))continue;
+  if(lineOn)L.circleMarker([la,ln],{renderer:railCv,radius:ls.length>1?4.5:3.5,color:'#333',weight:1.5,fillColor:'#fff',fillOpacity:1})
+   .bindPopup(`<b>${esc(n)}駅</b>${ls.map(i=>`<div class="ln"><i style="background:${RAIL[i].c}"></i>${esc(lineName(RAIL[i]))}</div>`).join('')}`).addTo(stnDots);
+  if(!nameOn)continue;
+  // 駅名どうしが重なるときは、あとの駅名を出さない
+  const p=map.latLngToContainerPoint([la,ln]),r=[p.x+5,p.y-8,p.x+11+n.length*12,p.y+8];
+  if(used.some(u=>r[0]<u[2]&&r[2]>u[0]&&r[1]<u[3]&&r[3]>u[1]))continue;
+  used.push(r);
+  L.marker([la,ln],{pane:'stn',interactive:false,keyboard:false,icon:L.divIcon({className:'',iconSize:[0,0],html:`<span class="stn">${esc(n)}</span>`})}).addTo(stnNames);
+ }
+}
+const RailBox=L.Control.extend({options:{position:'topright'},onAdd(){
+ const d=L.DomUtil.create('div','railbox');L.DomEvent.disableClickPropagation(d);
+ d.innerHTML='<label><input type="checkbox" checked>路線図</label><label><input type="checkbox" checked>駅名</label>';
+ const [a,b]=d.querySelectorAll('input');
+ a.onchange=()=>{lineOn=a.checked;lineOn?railLines.addTo(map):railLines.remove();drawStations()};
+ b.onchange=()=>{nameOn=b.checked;drawStations()};
+ return d}});
+map.addControl(new RailBox());
+railLines.addTo(map);stnDots.addTo(map);stnNames.addTo(map);
+map.on('moveend',drawStations);drawStations();
 $('q').oninput=()=>render(true);
 $('work').onchange=()=>render(true);
 render();
