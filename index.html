@@ -106,8 +106,8 @@ for(const p of Object.keys(COLORS)){
 }
 // 作品の選択肢
 [...new Set(SPOTS.map(s=>s.t))].sort((a,b)=>a.localeCompare(b,'ja')).forEach(t=>{
- const o=document.createElement('option');o.value=o.textContent=t;$('work').append(o)});
-
+ const o=document.createElement('option');o.value=t;o.textContent=`${t}（${SPOTS.filter(s=>s.t===t).length}）`;$('work').append(o)});
+$('work').options[0].textContent=`すべての作品（${SPOTS.length}）`;
 SPOTS.forEach((s,i)=>{
  s.i=i;
  s.m=L.marker([s.lat,s.lng],{icon:L.divIcon({className:'',html:`<div class="pin" style="width:16px;height:16px;background:${COLORS[s.pref]}"></div>`,iconSize:[16,16],iconAnchor:[8,8]}),title:s.t+' / '+s.p});
