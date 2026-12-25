@@ -70,6 +70,18 @@ body.fs #map{height:100vh;height:100dvh}
  .ph{width:220px;height:120px}
  #list li{padding:8px 14px}
 }
+.row{flex-wrap:nowrap}.row select{flex:0 1 auto}.count{flex:none}
+#course{flex:1}
+#list li.cinfo{cursor:default;border-left-color:var(--accent);background:var(--accent2)}
+.cinfo p{margin:4px 0}
+.cinfo button{font:inherit;font-size:13px;font-weight:700;padding:5px 12px;border-radius:999px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer}
+#list li.leg{cursor:default;padding:2px 18px 2px 30px;font-size:12.5px;color:var(--sub);background:none}
+.leg a{color:var(--accent);margin-left:6px}
+.no{display:inline-grid;place-items:center;min-width:22px;height:22px;border-radius:11px;background:var(--accent);color:#fff;font-size:12.5px;font-weight:700;margin-right:6px}
+.no.s{background:#1d2a3a;padding:0 7px}
+.cpin{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:var(--accent);color:#fff;font:700 13px/1 "Zen Kaku Gothic New",system-ui,sans-serif;box-shadow:0 1px 4px #0007}
+@media (max-width:760px){body.oncourse #q,body.oncourse .chips,body.oncourse .note{display:none}#list li.leg{padding:2px 14px 2px 26px}}
+.cpin.s{background:#1d2a3a;width:22px;height:22px;font-size:11px;margin:2px}
 </style>
 </head>
 <body>
@@ -80,6 +92,7 @@ body.fs #map{height:100vh;height:100dvh}
   <input id="q" type="search" placeholder="作品名・場所で探す（例：秩父、ぼっち）" autocomplete="off">
   <div class="chips" id="prefs"></div>
   <div class="row"><select id="work"><option value="">すべての作品</option></select><span class="count" id="count"></span></div>
+  <div class="row"><select id="course" aria-label="巡礼コース"><option value="">巡礼コースを選ぶ</option></select></div>
  </div>
  <ul id="list"></ul>
  <div class="note">写真は実際の場所のもので、Wikimedia Commons の自由に使える画像です（作品の場面画像ではありません）。位置はおおよそです。神社・お寺・住宅街では地元の方の迷惑にならないよう静かに見て回りましょう。地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a></div>
@@ -87,6 +100,7 @@ body.fs #map{height:100vh;height:100dvh}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="data.js"></script>
 <script src="rail.js"></script>
+<script src="courses.js"></script>
 <script>
 const COLORS={"東京都":"#d6336c","神奈川県":"#1c7ed6","埼玉県":"#e8590c","千葉県":"#2b8a3e","茨城県":"#7048e8","栃木県":"#b08900","群馬県":"#0c8599"};
 const map=L.map('map',{zoomControl:true}).setView([35.75,139.6],9);
@@ -95,7 +109,7 @@ L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',{maxZoom
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const prefOn=new Set(Object.keys(COLORS));
-let current=null;
+let current=null,course=null;
 
 // 都県チップ
 for(const p of Object.keys(COLORS)){
@@ -121,6 +135,7 @@ function visible(){
  return SPOTS.filter(s=>prefOn.has(s.pref)&&(!w||s.t===w)&&(!q||(s.t+s.p+s.a+s.d).toLowerCase().includes(q)));
 }
 function render(fit){
+ if(course)endCourse();
  const v=visible(),set=new Set(v);
  SPOTS.forEach(s=>set.has(s)?s.m.addTo(map):s.m.remove());
  $('count').textContent=v.length+'か所';
@@ -131,14 +146,77 @@ function render(fit){
   li.onclick=()=>select(s,true);s.li=li;if(s===current)li.classList.add('on');
   $('list').append(li);
  }
- if(fit&&v.length)map.fitBounds(L.latLngBounds(v.map(s=>[s.lat,s.lng])).pad(.2),{maxZoom:15});
+ if(fit&&v.length)stopMove(),map.fitBounds(L.latLngBounds(v.map(s=>[s.lat,s.lng])).pad(.2),{maxZoom:15});
 }
+// 移動の途中で別の操作をしたとき、前の移動を取り消す
+let afterFly=null;
+function stopMove(){if(afterFly)map.off('moveend',afterFly);afterFly=null;map.stop()}
 function select(s,fly){
  if(current){current.li?.classList.remove('on');current.m.getElement()?.firstChild.classList.remove('on')}
  current=s;s.li?.classList.add('on');s.m.getElement()?.firstChild.classList.add('on');
  s.li?.scrollIntoView({block:'nearest'});
- if(fly){map.once('moveend',()=>s.m.openPopup());map.flyTo([s.lat,s.lng],Math.max(map.getZoom(),15),{duration:.6})}
+ if(fly){stopMove();map.once('moveend',afterFly=()=>{if(map.hasLayer(s.m))s.m.openPopup()});map.flyTo([s.lat,s.lng],Math.max(map.getZoom(),15),{duration:.6})}
 }
+// 巡礼コース（courses.js）
+map.attributionControl.addAttribution('コースの道：© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors');
+map.createPane('course').style.zIndex=450;
+const courseLayer=L.layerGroup().addTo(map);
+const PIN=s=>L.divIcon({className:'',html:`<div class="pin" style="width:16px;height:16px;background:${COLORS[s.pref]}"></div>`,iconSize:[16,16],iconAnchor:[8,8]});
+const dist=m=>m<1000?Math.max(10,Math.round(m/10)*10)+'m':(m/1000).toFixed(1)+'km';
+const mins=m=>Math.max(1,Math.round(m/80));
+const hm=n=>n<60?n+'分':Math.floor(n/60)+'時間'+(n%60?n%60+'分':'');
+for(const t of new Set(COURSES.map(c=>c.t))){
+ const g=document.createElement('optgroup');g.label=t;
+ COURSES.filter(c=>c.t===t).forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.n;g.append(o)});
+ $('course').append(g);
+}
+function endCourse(){
+ document.body.classList.remove('oncourse');
+ course.pts.forEach(o=>{if(o.s)o.s.m.setIcon(PIN(o.s)).setZIndexOffset(0)});
+ course=null;courseLayer.clearLayers();$('course').value='';map.closePopup();
+}
+function showCourse(id){
+ if(course)endCourse();
+ const c=COURSES.find(x=>x.id===id);if(!c){render();return}
+ current=null;map.closePopup();SPOTS.forEach(s=>{s.m.remove();s.li=null});
+ let n=0;
+ const pts=c.stops.map(o=>{const s=o.p&&SPOTS.find(x=>x.t===c.t&&x.p===o.p);
+  return s?{s,n:++n,lat:s.lat,lng:s.lng,name:s.p}:{lat:o.lat,lng:o.lng,name:o.st+'駅'}});
+ course={c,pts};$('course').value=id;$('work').value=c.t;$('q').value='';
+ document.body.classList.add('oncourse');
+ const walk=c.legs.reduce((a,l)=>a+(l.m||0),0),train=c.legs.filter(l=>l.tr).length;
+ $('count').textContent=n+'か所';$('list').innerHTML='';
+ const info=document.createElement('li');info.className='cinfo';
+ info.innerHTML=`<div class="ti">${esc(c.t)}</div><div class="nm">${esc(c.n)}</div><p>${esc(c.d)}</p><div class="meta">${esc(pts[0].name)} → ${esc(pts.at(-1).name)}<br>歩き 約${dist(walk)}・約${hm(Math.round(walk/80/5)*5)}${train?`、電車${train}回`:''}（見て回る時間は別）</div><p><button type="button">コースを終わる</button></p>`;
+ info.querySelector('button').onclick=()=>render(true);$('list').append(info);
+ pts.forEach((o,i)=>{
+  if(i){const l=c.legs[i-1],a=pts[i-1],li=document.createElement('li');li.className='leg';
+   if(l.tr){li.textContent='🚃 '+l.tr;
+    L.polyline([[a.lat,a.lng],[o.lat,o.lng]],{pane:'course',color:'#1d2a3a',weight:3,dashArray:'3 8',interactive:false}).addTo(courseLayer)}
+   else if(l.same)li.textContent='同じ建物の中';
+   else{li.innerHTML=`🚶 約${dist(l.m)}・約${mins(l.m)}分<a href="https://www.google.com/maps/dir/?api=1&origin=${a.lat},${a.lng}&destination=${o.lat},${o.lng}&travelmode=walking" target="_blank" rel="noopener">道順 ↗</a>`;
+    const g=[[a.lat,a.lng],...l.g,[o.lat,o.lng]];
+    L.polyline(g,{pane:'course',color:'#fff',weight:8,opacity:.9,interactive:false}).addTo(courseLayer);
+    L.polyline(g,{pane:'course',color:'#d6336c',weight:4.5,interactive:false}).addTo(courseLayer)}
+   $('list').append(li)}
+  const li=document.createElement('li'),s=o.s;
+  if(s){
+   s.m.setIcon(L.divIcon({className:'',html:`<div class="cpin">${o.n}</div>`,iconSize:[26,26],iconAnchor:[13,13]})).setZIndexOffset(1000-o.n).addTo(map);
+   li.style.borderLeftColor=COLORS[s.pref];
+   li.innerHTML=(s.img?`<img class="th" src="${esc(s.img.replace(/\/\d+px-([^/]+)$/,'/250px-$1'))}" alt="" loading="lazy">`:'')+`<div class="nm"><span class="no">${o.n}</span>${esc(s.p)}</div><div class="meta">${s.e?`<b class="ep">${esc(s.e)}</b> `:''}${esc(s.d)}</div>`;
+   li.onclick=()=>select(s,true);s.li=li;
+  }else{
+   L.marker([o.lat,o.lng],{icon:L.divIcon({className:'',html:'<div class="cpin s">駅</div>',iconSize:[26,26],iconAnchor:[13,13]}),title:o.name}).addTo(courseLayer);
+   li.innerHTML=`<div class="nm"><span class="no s">駅</span>${esc(o.name)}</div>`;
+   li.onclick=()=>{stopMove();map.flyTo([o.lat,o.lng],16,{duration:.6})};
+  }
+  $('list').append(li);
+ });
+ $('list').scrollTop=0;
+ stopMove();map.fitBounds(L.latLngBounds(pts.map(o=>[o.lat,o.lng])).pad(.08),{animate:false});
+}
+$('course').onchange=()=>$('course').value?showCourse($('course').value):render(true);
+
 // 全画面：一覧を隠して地図だけにする。使えるブラウザでは画面全体の全画面にもする
 const FS=L.Control.extend({options:{position:'topleft'},onAdd(){
  const d=L.DomUtil.create('div','leaflet-bar');const b=L.DomUtil.create('button','fsbtn',d);
